@@ -116,6 +116,9 @@ resources:
 
         - task_key: alpaca_news
           environment_key: serverless_env
+          depends_on:
+            - task_key: finnhub
+          run_if: ALL_DONE
           max_retries: 2
           python_wheel_task:
             package_name: nmp
@@ -129,6 +132,9 @@ resources:
 
         - task_key: sec_8k
           environment_key: serverless_env
+          depends_on:
+            - task_key: alpaca_news
+          run_if: ALL_DONE
           python_wheel_task:
             package_name: nmp
             entry_point: nmp
