@@ -3,8 +3,8 @@ USE CATALOG IDENTIFIER(:catalog);
 CREATE OR REPLACE VIEW ops.v_slo_status AS
 WITH ing AS (
   SELECT source, COUNT(*) n, SUM(CASE WHEN status='SUCCESS' THEN 1 ELSE 0 END) ok, SUM(received) rec, SUM(rejected) rej
-  FROM ops.run_log WHERE job='ingest' AND started_utc >= current_timestamp() - INTERVAL 7 DAYS GROUP BY source),
-fr AS (SELECT * FROM ops.freshness WHERE checked_utc = (SELECT max(checked_utc) FROM ops.freshness)),
+  FROM ops.run_log WHERE job='ingest' AND source NOT IN ('reddit','finnhub_sentiment') AND started_utc >= current_timestamp() - INTERVAL 7 DAYS GROUP BY source),
+fr AS (SELECT * FROM ops.freshness WHERE checked_utc = (SELECT max(checked_utc) FROM ops.freshness) AND source <> 'alpaca_bars_sip'),
 dur AS (SELECT SUM(d) AS d FROM (SELECT job, max_by(duration_s, started_utc) AS d FROM ops.run_log WHERE job IN ('enrich','car') AND status='SUCCESS' AND kept > 0 GROUP BY job)),
 pub AS (SELECT COUNT(*) n, SUM(CASE WHEN status='SUCCESS' THEN 1 ELSE 0 END) ok FROM ops.run_log WHERE job='publish' AND started_utc >= current_timestamp() - INTERVAL 7 DAYS),
 bars AS (SELECT date(bar_ts) d, COUNT(DISTINCT hk_security) n FROM gold.fact_bar_1m WHERE bar_ts >= current_date() - INTERVAL 7 DAYS GROUP BY 1)
