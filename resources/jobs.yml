@@ -327,18 +327,6 @@ resources:
               - --source
               - gdelt
 
-        - task_key: reddit
-          environment_key: serverless_env
-          python_wheel_task:
-            package_name: nmp
-            entry_point: nmp
-            parameters:
-              - --catalog
-              - "${var.catalog}"
-              - ingest
-              - --source
-              - reddit
-
         - task_key: yahoo_daily_to_vault
           depends_on:
             - task_key: yahoo
