@@ -279,6 +279,53 @@ resources:
               - "${var.catalog}"
               - car
 
+    enrich_car_backfill:
+      name: nmp-enrich-car-backfill-${bundle.target}
+      max_concurrent_runs: 1
+      email_notifications:
+        on_failure:
+          - "${var.alert_email}"
+      environments:
+        - environment_key: serverless_env
+          spec:
+            environment_version: "2"
+            dependencies:
+              - "${workspace.root_path}/artifacts/.internal/nmp-0.1.1-py3-none-any.whl"
+              - "pyarrow>=15"
+        - environment_key: enrich_env
+          spec:
+            environment_version: "2"
+            dependencies:
+              - "${workspace.root_path}/artifacts/.internal/nmp-0.1.1-py3-none-any.whl"
+              - "pyarrow>=15"
+              - "transformers>=4.41"
+              - "torch>=2.2"
+      tasks:
+        - task_key: enrich
+          environment_key: enrich_env
+          python_wheel_task:
+            package_name: nmp
+            entry_point: nmp
+            parameters:
+              - --catalog
+              - "${var.catalog}"
+              - enrich
+              - --lookback-hours
+              - "1400"
+        - task_key: car
+          environment_key: serverless_env
+          depends_on:
+            - task_key: enrich
+          python_wheel_task:
+            package_name: nmp
+            entry_point: nmp
+            parameters:
+              - --catalog
+              - "${var.catalog}"
+              - car
+              - --lookback-hours
+              - "1400"
+
     # ============================================================
     # INGESTION QUOTIDIENNE
     # ============================================================
