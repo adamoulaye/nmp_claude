@@ -364,6 +364,8 @@ resources:
 
         - task_key: gdelt
           environment_key: serverless_env
+          max_retries: 2
+          min_retry_interval_millis: 300000
           python_wheel_task:
             package_name: nmp
             entry_point: nmp
