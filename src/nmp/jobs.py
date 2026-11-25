@@ -641,198 +641,233 @@ def car(lookback_hours: int = 192) -> None:
             log.info("Aucun événement ne dispose de 60 minutes complètes avant la fermeture NYSE.")
             return
 
-        # Dix jours calendaires pour couvrir les week-ends
-        # et disposer d'une fenêtre d'estimation suffisante.
-        lo = events["event_utc"].min() - timedelta(days=10)
-        hi = events["event_utc"].max() + timedelta(hours=2)
+        from time import monotonic
 
-        tickers = set(events["ticker"].dropna().tolist())
-        tickers.add(s.benchmark)
+        chunk_size = 500
+        max_seconds = 19800
+        t0 = monotonic()
+        st.kept = 0
+        st.rejected = 0
+        all_events = events.sort_values("event_utc").reset_index(drop=True)
+        n_chunks = (len(all_events) + chunk_size - 1) // chunk_size
+        total_written = 0
+        total_pending = 0
+        total_errors = 0
 
-        syms = ", ".join("'" + str(t).replace("'", "''") + "'" for t in sorted(tickers))
-
-        bars = spark.sql(f"""
-            SELECT
-                h.bk_symbol AS ticker,
-                b.bar_ts AS ts_utc,
-                b.close,
-                b.volume
-            FROM {cat}.gold.fact_bar_1m b
-            JOIN {cat}.vault.hub_security h
-              USING (hk_security)
-            WHERE h.bk_symbol IN ({syms})
-              AND b.bar_ts BETWEEN
-                  TIMESTAMP'{lo.isoformat()}'
-                  AND TIMESTAMP'{hi.isoformat()}'
-        """).toPandas()
-
-        if bars.empty:
-            log.warning("Aucun cours boursier disponible pour les événements CAR.")
-            st.rejected = len(events)
-            return
-
-        bars["ts_utc"] = pd.to_datetime(
-            bars["ts_utc"],
-            utc=True,
-        )
-
-        res, _, err = run_batch(
-            events,
-            bars,
-            s.benchmark,
-            id_col="hk_article",
-            ts_col="event_utc",
-            keep=("hk_security", "event_time_basis"),
-        )
-
-        # ---------------------------------------------------------
-        # Bilan du traitement : calculés, en attente et erreurs.
-        # Les événements pending ne sont pas enregistrés.
-        # Ils seront repris au prochain batch.
-        # ---------------------------------------------------------
-        st.kept = len(res)
-
-        pending_count = 0
-        error_count = 0
-
-        if not err.empty:
-            if "status" in err.columns:
-                pending_count = int((err["status"] == "pending").sum())
-                error_count = int((err["status"] == "error").sum())
-            else:
-                error_count = len(err)
-
-        st.rejected = error_count
-
-        log.info(
-            "CAR : %d événement(s) calculé(s), %d en attente de données complètes, %d erreur(s).",
-            st.kept,
-            pending_count,
-            error_count,
-        )
-
-        if error_count > 0:
-            if "status" in err.columns:
-                error_rows = err[err["status"] == "error"]
-            else:
-                error_rows = err
-
-            for _, row in error_rows.head(5).iterrows():
+        for chunk_no, a in enumerate(range(0, len(all_events), chunk_size), 1):
+            if monotonic() - t0 > max_seconds:
                 log.warning(
-                    "CAR : erreur pour %s : %s",
-                    row.get("id", "inconnu"),
-                    row.get("error", "Erreur non précisée"),
+                    "CAR : plafond de temps atteint apres %d/%d paquets, reprise au prochain run.",
+                    chunk_no - 1,
+                    n_chunks,
                 )
+                break
+            events = all_events.iloc[a : a + chunk_size].copy()
 
-        if pending_count > 0:
-            log.info("Les événements incomplets ne sont pas enregistrés et pourront être retraités au prochain batch.")
+            # Dix jours calendaires pour couvrir les week-ends
+            # et disposer d'une fenêtre d'estimation suffisante.
+            lo = events["event_utc"].min() - timedelta(days=10)
+            hi = events["event_utc"].max() + timedelta(hours=2)
 
-        if res.empty:
-            log.info("Aucun résultat CAR exploitable.")
-            return
+            tickers = set(events["ticker"].dropna().tolist())
+            tickers.add(s.benchmark)
 
-        out = to_bv_event_car(res)
-        out["model_version"] = model_version
+            syms = ", ".join("'" + str(t).replace("'", "''") + "'" for t in sorted(tickers))
 
-        out["load_ts"] = pd.to_datetime(out["load_ts"], utc=True).dt.tz_localize(None)
+            bars = spark.sql(f"""
+                SELECT
+                    h.bk_symbol AS ticker,
+                    b.bar_ts AS ts_utc,
+                    b.close,
+                    b.volume
+                FROM {cat}.gold.fact_bar_1m b
+                JOIN {cat}.vault.hub_security h
+                  USING (hk_security)
+                WHERE h.bk_symbol IN ({syms})
+                  AND b.bar_ts BETWEEN
+                      TIMESTAMP'{lo.isoformat()}'
+                      AND TIMESTAMP'{hi.isoformat()}'
+            """).toPandas()
 
-        from pyspark.sql.types import (
-            BooleanType,
-            DoubleType,
-            IntegerType,
-            StringType,
-            StructField,
-            StructType,
-            TimestampType,
-        )
+            if bars.empty:
+                log.warning("Aucun cours boursier disponible pour les événements CAR.")
+                st.rejected += len(events)
+                continue
 
-        schema = StructType(
-            [
-                StructField("hk_article", StringType(), True),
-                StructField("hk_security", StringType(), True),
-                StructField("event_time_basis", StringType(), True),
-                StructField("window_start_min", IntegerType(), True),
-                StructField("window_end_min", IntegerType(), True),
-                StructField("car", DoubleType(), True),
-                StructField("t_stat", DoubleType(), True),
-                StructField("p_value", DoubleType(), True),
-                StructField("alpha", DoubleType(), True),
-                StructField("beta", DoubleType(), True),
-                StructField("n_est", IntegerType(), True),
-                StructField("car_pre", DoubleType(), True),
-                StructField("leak_flag", BooleanType(), True),
-                StructField("model_version", StringType(), True),
-                StructField("load_ts", TimestampType(), True),
-            ]
-        )
-
-        columns = [field.name for field in schema.fields]
-        out = out[columns].copy()
-        out = out.astype(object).where(pd.notna(out), None)  # type: ignore[call-overload]
-
-        records = out.to_dict(orient="records")
-
-        for record in records:
-            value = record["load_ts"]
-            if value is not None and isinstance(value, pd.Timestamp):
-                record["load_ts"] = value.to_pydatetime()
-
-        spark.createDataFrame(
-            records,
-            schema=schema,
-        ).createOrReplaceTempView("_car")
-
-        spark.sql(f"""
-            MERGE INTO {cat}.business_vault.bv_event_car AS t
-            USING _car AS s
-            ON t.hk_article = s.hk_article
-               AND t.hk_security = s.hk_security
-               AND coalesce(t.event_time_basis, 'published')
-                   = s.event_time_basis
-               AND t.window_end_min = s.window_end_min
-               AND t.model_version = s.model_version
-
-            WHEN NOT MATCHED THEN INSERT (
-                hk_article,
-                hk_security,
-                event_time_basis,
-                window_start_min,
-                window_end_min,
-                car,
-                t_stat,
-                p_value,
-                alpha,
-                beta,
-                n_est,
-                car_pre,
-                leak_flag,
-                model_version,
-                load_ts
+            bars["ts_utc"] = pd.to_datetime(
+                bars["ts_utc"],
+                utc=True,
             )
-            VALUES (
-                s.hk_article,
-                s.hk_security,
-                s.event_time_basis,
-                s.window_start_min,
-                s.window_end_min,
-                s.car,
-                s.t_stat,
-                s.p_value,
-                s.alpha,
-                s.beta,
-                s.n_est,
-                s.car_pre,
-                s.leak_flag,
-                s.model_version,
-                s.load_ts
+
+            res, _, err = run_batch(
+                events,
+                bars,
+                s.benchmark,
+                id_col="hk_article",
+                ts_col="event_utc",
+                keep=("hk_security", "event_time_basis"),
             )
-        """)
+
+            # ---------------------------------------------------------
+            # Bilan du traitement : calculés, en attente et erreurs.
+            # Les événements pending ne sont pas enregistrés.
+            # Ils seront repris au prochain batch.
+            # ---------------------------------------------------------
+            st.kept += len(res)
+
+            pending_count = 0
+            error_count = 0
+
+            if not err.empty:
+                if "status" in err.columns:
+                    pending_count = int((err["status"] == "pending").sum())
+                    error_count = int((err["status"] == "error").sum())
+                else:
+                    error_count = len(err)
+
+            st.rejected += error_count
+
+            log.info(
+                "CAR : %d événement(s) calculé(s), %d en attente de données complètes, %d erreur(s).",
+                st.kept,
+                pending_count,
+                error_count,
+            )
+
+            if error_count > 0:
+                if "status" in err.columns:
+                    error_rows = err[err["status"] == "error"]
+                else:
+                    error_rows = err
+
+                for _, row in error_rows.head(5).iterrows():
+                    log.warning(
+                        "CAR : erreur pour %s : %s",
+                        row.get("id", "inconnu"),
+                        row.get("error", "Erreur non précisée"),
+                    )
+
+            if pending_count > 0:
+                log.info("Les événements incomplets ne sont pas enregistrés et pourront être retraités au prochain batch.")
+
+            if res.empty:
+                log.info("Aucun résultat CAR exploitable.")
+                continue
+
+            out = to_bv_event_car(res)
+            out["model_version"] = model_version
+
+            out["load_ts"] = pd.to_datetime(out["load_ts"], utc=True).dt.tz_localize(None)
+
+            from pyspark.sql.types import (
+                BooleanType,
+                DoubleType,
+                IntegerType,
+                StringType,
+                StructField,
+                StructType,
+                TimestampType,
+            )
+
+            schema = StructType(
+                [
+                    StructField("hk_article", StringType(), True),
+                    StructField("hk_security", StringType(), True),
+                    StructField("event_time_basis", StringType(), True),
+                    StructField("window_start_min", IntegerType(), True),
+                    StructField("window_end_min", IntegerType(), True),
+                    StructField("car", DoubleType(), True),
+                    StructField("t_stat", DoubleType(), True),
+                    StructField("p_value", DoubleType(), True),
+                    StructField("alpha", DoubleType(), True),
+                    StructField("beta", DoubleType(), True),
+                    StructField("n_est", IntegerType(), True),
+                    StructField("car_pre", DoubleType(), True),
+                    StructField("leak_flag", BooleanType(), True),
+                    StructField("model_version", StringType(), True),
+                    StructField("load_ts", TimestampType(), True),
+                ]
+            )
+
+            columns = [field.name for field in schema.fields]
+            out = out[columns].copy()
+            out = out.astype(object).where(pd.notna(out), None)  # type: ignore[call-overload]
+
+            records = out.to_dict(orient="records")
+
+            for record in records:
+                value = record["load_ts"]
+                if value is not None and isinstance(value, pd.Timestamp):
+                    record["load_ts"] = value.to_pydatetime()
+
+            spark.createDataFrame(
+                records,
+                schema=schema,
+            ).createOrReplaceTempView("_car")
+
+            spark.sql(f"""
+                MERGE INTO {cat}.business_vault.bv_event_car AS t
+                USING _car AS s
+                ON t.hk_article = s.hk_article
+                   AND t.hk_security = s.hk_security
+                   AND coalesce(t.event_time_basis, 'published')
+                       = s.event_time_basis
+                   AND t.window_end_min = s.window_end_min
+                   AND t.model_version = s.model_version
+
+                WHEN NOT MATCHED THEN INSERT (
+                    hk_article,
+                    hk_security,
+                    event_time_basis,
+                    window_start_min,
+                    window_end_min,
+                    car,
+                    t_stat,
+                    p_value,
+                    alpha,
+                    beta,
+                    n_est,
+                    car_pre,
+                    leak_flag,
+                    model_version,
+                    load_ts
+                )
+                VALUES (
+                    s.hk_article,
+                    s.hk_security,
+                    s.event_time_basis,
+                    s.window_start_min,
+                    s.window_end_min,
+                    s.car,
+                    s.t_stat,
+                    s.p_value,
+                    s.alpha,
+                    s.beta,
+                    s.n_est,
+                    s.car_pre,
+                    s.leak_flag,
+                    s.model_version,
+                    s.load_ts
+                )
+            """)
+
+            total_written += len(out)
+            total_pending += pending_count
+            total_errors += error_count
+            log.info(
+                "CAR paquet %d/%d : %d ligne(s) ecrites (total %d), %d s ecoulees.",
+                chunk_no,
+                n_chunks,
+                len(out),
+                total_written,
+                int(monotonic() - t0),
+            )
 
         log.info(
             "CAR terminé : %d lignes enregistrées, %d événements en attente, %d erreurs.",
-            len(out),
-            pending_count,
-            error_count,
+            total_written,
+            total_pending,
+            total_errors,
         )
 
 
