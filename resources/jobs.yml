@@ -282,6 +282,9 @@ resources:
     enrich_car_backfill:
       name: nmp-enrich-car-backfill-${bundle.target}
       max_concurrent_runs: 1
+      parameters:
+        - name: lookback_hours
+          default: "1400"
       email_notifications:
         on_failure:
           - "${var.alert_email}"
@@ -311,7 +314,7 @@ resources:
               - "${var.catalog}"
               - enrich
               - --lookback-hours
-              - "1400"
+              - "{{job.parameters.lookback_hours}}"
         - task_key: car
           environment_key: serverless_env
           depends_on:
@@ -324,7 +327,7 @@ resources:
               - "${var.catalog}"
               - car
               - --lookback-hours
-              - "1400"
+              - "{{job.parameters.lookback_hours}}"
 
     # ============================================================
     # INGESTION QUOTIDIENNE
