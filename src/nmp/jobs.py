@@ -953,14 +953,17 @@ def publish() -> None:
             mv = max(versions, key=lambda v: int(v.version))
             chosen[n] = (full, mv, client.get_run(str(mv.run_id)).data.metrics)
 
-        # Champion = meilleur holdout_macro_f1 parmi les modèles d'arbres (Random Forest,
+        # Champion = meilleur cv_macro_f1_mean (repli holdout) parmi les modèles d'arbres (Random Forest,
         # XGBoost). Les baselines (prior, logreg) restent les lignes de base de comparaison.
         candidates = {n: v for n, v in chosen.items() if not n.startswith("baseline")}
         if not candidates:
             raise ValueError("Aucun modèle non-baseline dans le registre : lancer d'abord train.")
         champion = max(
             candidates,
-            key=lambda n: candidates[n][2].get("holdout_macro_f1", float("-inf")),
+            key=lambda n: candidates[n][2].get(
+                "cv_macro_f1_mean",
+                candidates[n][2].get("holdout_macro_f1", float("-inf")),
+            ),
         )
 
         # Alias explicites (le champion ne dépend plus d'anciennes versions)
