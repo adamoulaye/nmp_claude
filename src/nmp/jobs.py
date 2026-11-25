@@ -1039,6 +1039,44 @@ def publish() -> None:
         """)
         st.kept = len(recs)
 
+        # 4b. Importance des variables (permutation, holdout) -> gold.fact_feature_importance
+        from sklearn.inspection import permutation_importance
+
+        from nmp.ml.event_classifier import make_target
+
+        train_mask = pd.Series(np.arange(len(d)) < cut, index=d.index)
+        y_te = make_target(d["abs_car"], train_mask).iloc[cut:].reset_index(drop=True)
+        perm = permutation_importance(model, te[x_cols], y_te, scoring="f1_macro", n_repeats=10, random_state=42)
+        champ_name = f"event_magnitude_{champion}"
+        imp_rows = [
+            (f, float(m), float(sd), champ_name, str(mv.version), len(te), "f1_macro", now)
+            for f, m, sd in zip(x_cols, perm.importances_mean, perm.importances_std, strict=True)
+        ]
+        i_schema = StructType(
+            [
+                StructField("feature", StringType()),
+                StructField("importance_mean", DoubleType()),
+                StructField("importance_std", DoubleType()),
+                StructField("model_name", StringType()),
+                StructField("model_version", StringType()),
+                StructField("n_test", IntegerType()),
+                StructField("scoring", StringType()),
+                StructField("computed_utc", TimestampType()),
+            ]
+        )
+        tbl_imp = f"{cat}.gold.fact_feature_importance"
+        df_imp = spark.createDataFrame(imp_rows, schema=i_schema)
+        cible = spark.table(tbl_imp).schema
+        df_imp.select(*[df_imp[c.name].cast(c.dataType) for c in cible.fields]).createOrReplaceTempView("_pub_imp")
+        spark.sql(f"""
+            MERGE INTO {tbl_imp} AS t
+            USING _pub_imp AS s
+            ON t.feature = s.feature AND t.model_name = s.model_name
+               AND t.model_version = s.model_version
+            WHEN MATCHED THEN UPDATE SET *
+            WHEN NOT MATCHED THEN INSERT *
+        """)
+
         # 5. Dérive (PSI) : 80 % les plus anciens vs 20 % les plus récents -> gold.fact_drift
         # cut (80 % / 20 %) défini plus haut
         ref, cur = d.iloc[:cut], d.iloc[cut:]
