@@ -522,7 +522,10 @@ def car(lookback_hours: int = 192) -> None:
 
             SELECT e.*
             FROM eligible e
-            WHERE
+            WHERE e.hk_security IN (
+                SELECT DISTINCT hk_security FROM {cat}.gold.fact_bar_1m
+            )
+              AND
                 (
                     NOT EXISTS (
                         SELECT 1
