@@ -109,7 +109,9 @@ WITH car_pivot AS (
     END) AS p_value,
 
     max(car_pre) AS car_pre,
-    max(leak_flag) AS leak_flag
+    max(leak_flag) AS leak_flag,
+    max(load_ts) AS computed_utc,
+    max(model_version) AS car_model_version
 
   FROM business_vault.bv_event_car
   WHERE model_version = (SELECT max(model_version) FROM business_vault.bv_event_car)
@@ -146,6 +148,10 @@ SELECT
   c.car_pre,
   c.leak_flag,
   (c.p_value < 0.05) AS significant,
+  e.load_ts AS scored_utc,
+  e.model_version AS sentiment_model_version,
+  c.computed_utc,
+  c.car_model_version,
 
   a.headline,
   left(a.summary, 500) AS summary,

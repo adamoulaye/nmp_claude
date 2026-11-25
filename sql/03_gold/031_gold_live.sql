@@ -4,6 +4,7 @@ CREATE OR REPLACE VIEW gold.fact_live_news AS
 WITH base AS (
   SELECT e.hk_article, l.hk_security, e.published_utc, e.available_utc, e.session_type,
          e.sentiment_score, e.sentiment_label, e.category, e.cluster_size,
+         e.load_ts AS scored_utc, e.model_version AS sentiment_model_version,
          a.headline, left(a.summary, 500) AS summary, a.url, a.source_name
   FROM business_vault.bv_article_enriched e
   JOIN vault.link_article_security l USING (hk_article)
@@ -13,13 +14,14 @@ WITH base AS (
 car60 AS (
   SELECT hk_article, hk_security,
          max(CASE WHEN window_end_min = 60 THEN car END) AS car,
-         max(CASE WHEN window_end_min = 60 THEN p_value END) AS p_value
+         max(CASE WHEN window_end_min = 60 THEN p_value END) AS p_value,
+         max(load_ts) AS computed_utc
   FROM business_vault.bv_event_car
   WHERE model_version = (SELECT max(model_version) FROM business_vault.bv_event_car)
   GROUP BY hk_article, hk_security
 )
 SELECT b.*, s.symbol, s.name AS security_name, s.sector,
-       c.car, c.p_value,
+       c.car, c.p_value, c.computed_utc,
        CASE
          WHEN c.car IS NOT NULL THEN 'calculé'
          WHEN b.session_type = 'pendant'
