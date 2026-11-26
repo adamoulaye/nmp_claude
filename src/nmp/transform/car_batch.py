@@ -83,6 +83,7 @@ def run_batch(
             errors.append(
                 {
                     id_col: key,
+                    ticker_col: ticker,
                     "error": str(exc)[:200],
                     "status": "pending",
                 }
@@ -93,6 +94,7 @@ def run_batch(
             errors.append(
                 {
                     id_col: key,
+                    ticker_col: ticker,
                     "error": f"{type(exc).__name__}: {exc}"[:200],
                     "status": "error",
                 }

@@ -743,12 +743,13 @@ def car(lookback_hours: int = 192) -> None:
                 else:
                     error_rows = err
 
-                for _, row in error_rows.head(5).iterrows():
-                    log.warning(
-                        "CAR : erreur pour %s : %s",
-                        row.get("id", "inconnu"),
-                        row.get("error", "Erreur non précisée"),
-                    )
+                causes = error_rows["error"].astype(str).str.slice(0, 70).value_counts().head(5)
+                for cause, n_err in causes.items():
+                    log.warning("CAR : %d erreur(s) : %s", n_err, cause)
+                if "ticker" in error_rows.columns:
+                    top = error_rows["ticker"].value_counts().head(8)
+                    liste = ", ".join(f"{t}={c}" for t, c in top.items())
+                    log.warning("CAR : titres en erreur : %s", liste)
 
             if pending_count > 0:
                 log.info("Les événements incomplets ne sont pas enregistrés et pourront être retraités au prochain batch.")
