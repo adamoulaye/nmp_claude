@@ -647,7 +647,7 @@ def car(lookback_hours: int = 192) -> None:
         from time import monotonic
 
         chunk_size = 500
-        max_seconds = 19800
+        max_seconds = 50400
         t0 = monotonic()
         st.kept = 0
         st.rejected = 0

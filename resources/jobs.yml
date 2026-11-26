@@ -282,7 +282,7 @@ resources:
     enrich_car_backfill:
       name: nmp-enrich-car-backfill-${bundle.target}
       max_concurrent_runs: 1
-      timeout_seconds: 21600
+      timeout_seconds: 57600
       parameters:
         - name: lookback_hours
           default: "1400"
