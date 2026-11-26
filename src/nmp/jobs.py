@@ -677,6 +677,7 @@ def car(lookback_hours: int = 192) -> None:
 
             syms = ", ".join("'" + str(t).replace("'", "''") + "'" for t in sorted(tickers))
 
+            t_bars = monotonic()
             bars = spark.sql(f"""
                 SELECT
                     h.bk_symbol AS ticker,
@@ -702,6 +703,7 @@ def car(lookback_hours: int = 192) -> None:
                 utc=True,
             )
 
+            t_calc = monotonic()
             res, _, err = run_batch(
                 events,
                 bars,
@@ -716,6 +718,11 @@ def car(lookback_hours: int = 192) -> None:
             # Les événements pending ne sont pas enregistrés.
             # Ils seront repris au prochain batch.
             # ---------------------------------------------------------
+            log.info(
+                "CAR chronometrie : cours %d s, calcul %d s.",
+                int(t_calc - t_bars),
+                int(monotonic() - t_calc),
+            )
             st.kept += len(res)
 
             pending_count = 0
