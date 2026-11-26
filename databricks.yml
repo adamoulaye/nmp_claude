@@ -30,17 +30,18 @@ targets:
 
   staging:
     workspace:
-      host: "https://adb-7405611574323672.12.azuredatabricks.net"
-      root_path: /Shared/.bundle/nmp/staging
+      host: "https://dbc-122b634f-12f5.cloud.databricks.com"
     variables:
       catalog: mnp_stg
+      warehouse_id: "601d8e918b421d97"
 
   prod:
     mode: production
     workspace:
-      host: "https://adb-7405611574323672.12.azuredatabricks.net"
-      root_path: /Shared/.bundle/nmp/prod
+      host: "https://dbc-122b634f-12f5.cloud.databricks.com"
+      root_path: /Workspace/Users/adamlaye06@gmail.com/.bundle/nmp/prod
     variables:
       catalog: mnp_prod
+      warehouse_id: "601d8e918b421d97"
     run_as:
-      service_principal_name: "${var.sp_application_id}"
+      user_name: "adamlaye06@gmail.com"
