@@ -913,6 +913,91 @@ def health() -> None:
     """)
 
 
+def score_live() -> None:
+    """Note avec le champion les nouvelles de seance sans prediction."""
+    from datetime import UTC, datetime
+
+    import mlflow
+    import numpy as np
+    from mlflow.tracking import MlflowClient
+
+    from nmp.common.runlog import run_log
+    from nmp.ml.event_classifier import CAT_FEATURES, NUM_FEATURES, prepare
+
+    cat = get_settings().catalog
+    spark = _spark()
+    mlflow.set_registry_uri("databricks-uc")
+    client = MlflowClient()
+    base = f"{cat}.gold.event_magnitude"
+    x_cols = CAT_FEATURES + NUM_FEATURES
+
+    with run_log(spark, cat, "score_live") as st:
+        found = None
+        for n in ("xgboost", "random_forest"):
+            try:
+                found = (n, client.get_model_version_by_alias(f"{base}_{n}", "champion"))
+                break
+            except Exception as exc:
+                log.info("Pas de champion pour %s : %s", n, exc)
+                continue
+        if found is None:
+            raise ValueError("Aucun champion dans le registre : lancer publish.")
+        name, mv = found
+
+        df = spark.table(f"{cat}.gold.v_scoring_set").toPandas()
+        st.received = len(df)
+        if df.empty:
+            log.info("Aucune nouvelle a noter.")
+            return
+        d = prepare(df).replace([np.inf, -np.inf], np.nan)
+        d = d.dropna(subset=x_cols).reset_index(drop=True)
+        st.rejected = st.received - len(d)
+        if d.empty:
+            log.info("Aucune nouvelle notable (variables manquantes).")
+            return
+
+        model = mlflow.sklearn.load_model(f"models:/{base}_{name}/{mv.version}")
+        pred = model.predict(d[x_cols]).astype(int)
+        proba = model.predict_proba(d[x_cols])[:, 2]
+        now = datetime.now(UTC).replace(tzinfo=None)
+        recs = [
+            (str(a), str(s), int(p), float(q), f"event_magnitude_{name}", str(mv.version), now)
+            for a, s, p, q in zip(d["hk_article"], d["hk_security"], pred, proba, strict=True)
+        ]
+        from pyspark.sql.types import (
+            DoubleType,
+            IntegerType,
+            StringType,
+            StructField,
+            StructType,
+            TimestampType,
+        )
+
+        schema = StructType(
+            [
+                StructField("hk_article", StringType()),
+                StructField("hk_security", StringType()),
+                StructField("predicted_magnitude", IntegerType()),
+                StructField("predicted_proba_high", DoubleType()),
+                StructField("model_name", StringType()),
+                StructField("model_version", StringType()),
+                StructField("scored_utc", TimestampType()),
+            ]
+        )
+        spark.createDataFrame(recs, schema=schema).createOrReplaceTempView("_live_pred")
+        spark.sql(f"""
+            MERGE INTO {cat}.gold.model_predictions AS t
+            USING _live_pred AS s
+            ON t.hk_article = s.hk_article
+               AND t.hk_security = s.hk_security
+               AND t.model_name = s.model_name
+               AND t.model_version = s.model_version
+            WHEN NOT MATCHED THEN INSERT *
+        """)
+        st.kept = len(recs)
+        log.info("Scoring : %d nouvelle(s) notee(s) par %s v%s.", len(recs), name, mv.version)
+
+
 def publish() -> None:
     """Publie métriques, prédictions et dérive des modèles vers le Gold."""
     import mlflow
@@ -922,6 +1007,7 @@ def publish() -> None:
     from pyspark.sql.types import (
         DoubleType,
         IntegerType,
+        LongType,
         StringType,
         StructField,
         StructType,
@@ -1114,6 +1200,57 @@ def publish() -> None:
             USING _pub_imp AS s
             ON t.feature = s.feature AND t.model_name = s.model_name
                AND t.model_version = s.model_version
+            WHEN MATCHED THEN UPDATE SET *
+            WHEN NOT MATCHED THEN INSERT *
+        """)
+
+        # 4c. Matrice de confusion (holdout) de chaque modele -> gold.fact_confusion
+        from sklearn.metrics import confusion_matrix
+
+        tbl_cm = f"{cat}.gold.fact_confusion"
+        spark.sql(f"""
+            CREATE TABLE IF NOT EXISTS {tbl_cm} (
+                model_name STRING, model_version STRING,
+                actual INT, predicted INT, n BIGINT,
+                n_test INT, computed_utc TIMESTAMP
+            )
+        """)
+        y_true = y_te.astype(int)
+        cm_rows = []
+        for n_mod, (full_m, mv_m, _) in chosen.items():
+            m_obj = mlflow.sklearn.load_model(f"models:/{full_m}/{mv_m.version}")
+            y_hat = m_obj.predict(te[x_cols]).astype(int)
+            cm = confusion_matrix(y_true, y_hat, labels=[0, 1, 2])
+            for i in range(3):
+                for j in range(3):
+                    cm_rows.append(
+                        (
+                            f"event_magnitude_{n_mod}",
+                            str(mv_m.version),
+                            i,
+                            j,
+                            int(cm[i, j]),
+                            len(te),
+                            now,
+                        )
+                    )
+        cm_schema = StructType(
+            [
+                StructField("model_name", StringType()),
+                StructField("model_version", StringType()),
+                StructField("actual", IntegerType()),
+                StructField("predicted", IntegerType()),
+                StructField("n", LongType()),
+                StructField("n_test", IntegerType()),
+                StructField("computed_utc", TimestampType()),
+            ]
+        )
+        spark.createDataFrame(cm_rows, schema=cm_schema).createOrReplaceTempView("_pub_cm")
+        spark.sql(f"""
+            MERGE INTO {tbl_cm} AS t
+            USING _pub_cm AS s
+            ON t.model_name = s.model_name AND t.model_version = s.model_version
+               AND t.actual = s.actual AND t.predicted = s.predicted
             WHEN MATCHED THEN UPDATE SET *
             WHEN NOT MATCHED THEN INSERT *
         """)

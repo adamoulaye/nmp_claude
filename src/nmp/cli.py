@@ -51,6 +51,7 @@ def main() -> None:
     pr.add_argument("--margin", type=float, default=0.01)
     pr.add_argument("--dry-run", action="store_true")
     sub.add_parser("publish")
+    sub.add_parser("score_live")
     sub.add_parser("health")
 
     a = p.parse_args()
