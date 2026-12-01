@@ -29,6 +29,7 @@ SELECT b.*, s.symbol, s.name AS security_name, s.sector,
               AND hour(from_utc_timestamp(b.published_utc, 'America/New_York')) * 60
                   + minute(from_utc_timestamp(b.published_utc, 'America/New_York')) BETWEEN 570 AND 900
            THEN 'en attente'
+         WHEN b.session_type = 'pendant' THEN 'fin de séance'
          ELSE 'hors séance'
        END AS impact_status
 FROM base b
