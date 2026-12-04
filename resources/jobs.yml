@@ -71,9 +71,9 @@ resources:
       name: nmp-batch-ingest-${bundle.target}
 
       schedule:
-        quartz_cron_expression: "0 */5 * * * ?"
-        timezone_id: UTC
-        pause_status: PAUSED
+        quartz_cron_expression: "0 0 9-16 ? * MON-FRI"
+        timezone_id: America/New_York
+        pause_status: UNPAUSED
 
       max_concurrent_runs: 1
 
@@ -230,7 +230,7 @@ resources:
       schedule:
         quartz_cron_expression: "0 15 */6 * * ?"
         timezone_id: UTC
-        pause_status: PAUSED
+        pause_status: UNPAUSED
 
       max_concurrent_runs: 1
 
@@ -340,7 +340,7 @@ resources:
       schedule:
         quartz_cron_expression: "0 30 22 ? * MON-FRI"
         timezone_id: America/New_York
-        pause_status: PAUSED
+        pause_status: UNPAUSED
 
       environments:
         - environment_key: serverless_env
