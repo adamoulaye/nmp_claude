@@ -266,7 +266,7 @@ def granger() -> None:
             ]
         )
         recs = [
-            ("tous titres, horaire", r.cause, r.effect, int(r.lag), float(r.p_value), float(r.p_bonf), n_obs, now)  # type: ignore[arg-type]
+            ("tous titres, horaire", r.cause, r.effect, int(r.lag), float(r.p_value), float(r.p_bonf), n_obs, now)  # type: ignore[arg-type, misc]
             for r in res.itertuples(index=False)
         ]
         spark.createDataFrame(recs, schema=schema).write.mode("append").saveAsTable(f"{cat}.gold.fact_granger")

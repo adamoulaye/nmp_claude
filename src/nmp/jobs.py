@@ -1156,7 +1156,7 @@ def publish() -> None:
             (
                 r.hk_article,
                 r.hk_security,
-                int(r.predicted_magnitude),  # type: ignore[arg-type]
+                int(r.predicted_magnitude),  # type: ignore[arg-type, misc]
                 float(r.predicted_proba_high),  # type: ignore[arg-type]
                 r.model_name,
                 r.model_version,
