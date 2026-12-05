@@ -40,6 +40,7 @@ jobs:
       - run: databricks bundle validate -t staging
         env:
           DATABRICKS_AUTH_TYPE: oauth-m2m
+          DATABRICKS_SCOPES: all-apis:read
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
           DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
