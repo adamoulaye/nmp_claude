@@ -923,7 +923,7 @@ def health() -> None:
 
 def score_live() -> None:
     """Note avec le champion les nouvelles de seance sans prediction."""
-    from datetime import UTC, datetime
+    from datetime import datetime, timezone
 
     import mlflow
     import numpy as np
@@ -967,7 +967,7 @@ def score_live() -> None:
         model = mlflow.sklearn.load_model(f"models:/{base}_{name}/{mv.version}")
         pred = model.predict(d[x_cols]).astype(int)
         proba = model.predict_proba(d[x_cols])[:, 2]
-        now = datetime.now(UTC).replace(tzinfo=None)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
         recs = [
             (str(a), str(s), int(p), float(q), f"event_magnitude_{name}", str(mv.version), now)
             for a, s, p, q in zip(d["hk_article"], d["hk_security"], pred, proba, strict=True)
