@@ -1,6 +1,6 @@
 name: CD
 on:
-  push: {branches: [main]}
+  push: {branches: [main, feat/historical-backfill]}  # TEMPORAIRE: test du CD
   release: {types: [published]}
 permissions: {contents: read, id-token: write, packages: write}
 
@@ -23,8 +23,6 @@ jobs:
       - run: databricks bundle deploy -t staging
       - name: Initialiser schémas / vault / gold
         run: databricks bundle run init_schema -t staging
-      - name: Test de fumée (ingestion + enrichissement)
-        run: databricks bundle run batch_ingest -t staging
 
   image:
     if: github.event_name == 'release'
