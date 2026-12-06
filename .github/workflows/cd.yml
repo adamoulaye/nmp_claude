@@ -1,6 +1,6 @@
 name: CD
 on:
-  push: {branches: [main, feat/historical-backfill]}  # TEMPORAIRE: test du CD
+  push: {branches: [main]}
   release: {types: [published]}
 permissions: {contents: read, id-token: write, packages: write}
 
