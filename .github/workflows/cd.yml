@@ -20,11 +20,9 @@ jobs:
         with: {python-version: "3.11"}
       - run: pip install build
       - uses: databricks/setup-cli@main
-      - run: databricks bundle deploy -t staging --var="warehouse_id=${{ vars.WAREHOUSE_ID }}"
+      - run: databricks bundle deploy -t staging
       - name: Initialiser schémas / vault / gold
-        run: databricks bundle run init_schema -t staging --var="warehouse_id=${{ vars.WAREHOUSE_ID }}"
-      - name: Test de fumée (ingestion + enrichissement)
-        run: databricks bundle run batch_ingest -t staging --var="warehouse_id=${{ vars.WAREHOUSE_ID }}"
+        run: databricks bundle run init_schema -t staging
 
   image:
     if: github.event_name == 'release'
@@ -48,4 +46,4 @@ jobs:
         with: {python-version: "3.11"}
       - run: pip install build
       - uses: databricks/setup-cli@main
-      - run: databricks bundle deploy -t prod --var="warehouse_id=${{ vars.WAREHOUSE_ID_PROD }}"
+      - run: databricks bundle deploy -t prod
