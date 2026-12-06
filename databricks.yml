@@ -49,9 +49,9 @@ targets:
         enrich_car: {schedule: {pause_status: PAUSED}}
     workspace:
       host: "https://dbc-122b634f-12f5.cloud.databricks.com"
-      root_path: /Workspace/Users/adamlaye06@gmail.com/.bundle/nmp/prod
+      root_path: /Workspace/Users/091cb51c-c75a-4daf-9751-85b2d8c7f063/.bundle/nmp/prod
     variables:
       catalog: mnp_prod
       warehouse_id: "601d8e918b421d97"
     run_as:
-      user_name: "adamlaye06@gmail.com"
+      service_principal_name: "091cb51c-c75a-4daf-9751-85b2d8c7f063"
