@@ -29,6 +29,11 @@ targets:
       warehouse_id: "601d8e918b421d97"
 
   staging:
+    resources:
+      jobs:
+        batch_ingest: {schedule: {pause_status: PAUSED}}
+        daily_batch: {schedule: {pause_status: PAUSED}}
+        enrich_car: {schedule: {pause_status: PAUSED}}
     workspace:
       host: "https://dbc-122b634f-12f5.cloud.databricks.com"
     variables:
@@ -37,6 +42,11 @@ targets:
 
   prod:
     mode: production
+    resources:
+      jobs:
+        batch_ingest: {schedule: {pause_status: PAUSED}}
+        daily_batch: {schedule: {pause_status: PAUSED}}
+        enrich_car: {schedule: {pause_status: PAUSED}}
     workspace:
       host: "https://dbc-122b634f-12f5.cloud.databricks.com"
       root_path: /Workspace/Users/adamlaye06@gmail.com/.bundle/nmp/prod
